@@ -1,0 +1,4 @@
+bucket  = "your-terraform-state-bucket"
+key     = "uk-app-scam/terraform.tfstate"
+region  = "eu-west-2"
+encrypt = true
