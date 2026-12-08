@@ -1,0 +1,86 @@
+name: deploy
+
+# Manual only. This workflow does nothing until the repository variables
+# AWS_DEPLOY_ROLE_ARN and TF_STATE_BUCKET are set, and an operator runs it.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Terraform action
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: eu-west-2
+      SAGEMAKER_SUPPRESS_V2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require owner configuration
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          STATE: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          test -n "$ROLE" || { echo "Set repository variable AWS_DEPLOY_ROLE_ARN (no access keys)."; exit 1; }
+          test -n "$STATE" || { echo "Set repository variable TF_STATE_BUCKET."; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform init
+        working-directory: terraform
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=uk-app-scam/terraform.tfstate" \
+            -backend-config="region=eu-west-2" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform plan
+        if: inputs.action == 'plan'
+        working-directory: terraform
+        run: terraform plan -input=false -no-color
+
+      - name: Terraform apply
+        if: inputs.action == 'apply'
+        working-directory: terraform
+        run: terraform apply -input=false -auto-approve
+
+      - name: Upsert pipeline
+        if: inputs.action == 'apply'
+        run: |
+          export ARTIFACT_BUCKET="$(terraform -chdir=terraform output -raw artifact_bucket)"
+          export SAGEMAKER_ROLE_ARN="$(terraform -chdir=terraform output -raw sagemaker_role_arn)"
+          export MODEL_PACKAGE_GROUP="$(terraform -chdir=terraform output -raw model_package_group)"
+          export PIPELINE_NAME="$(terraform -chdir=terraform output -raw training_pipeline_name)"
+          python scripts/upsert_pipeline.py
+
+      - name: Terraform destroy
+        if: inputs.action == 'destroy'
+        working-directory: terraform
+        run: terraform destroy -input=false -auto-approve

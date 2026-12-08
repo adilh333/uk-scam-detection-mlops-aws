@@ -1,0 +1,26 @@
+[project]
+name = "uk-scam-detection-mlops"
+version = "0.1.0"
+description = "SageMaker MLOps for UK APP scam detection"
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = [
+  "ignore::DeprecationWarning:sagemaker",
+  "ignore::UserWarning:sagemaker",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+src = ["src", "tests", "scripts"]
+extend-exclude = ["src/_repack_model.py", "src/_repack_script_launcher.sh"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/appfraud/**" = ["UP"]
